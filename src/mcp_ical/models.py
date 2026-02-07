@@ -1,14 +1,29 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
-from typing import Annotated, Self
+from typing import Annotated, Self, Any
 
-from EventKit import (
-    EKEvent,  # type: ignore[import-untyped]
-    EKRecurrenceDayOfWeek,  # type: ignore[import-untyped]
-    EKRecurrenceEnd,  # type: ignore[import-untyped]
-    EKRecurrenceRule,  # type: ignore[import-untyped]
-)
+# 尝试导入 EventKit，仅在 macOS 上可用
+try:
+    from EventKit import (
+        EKEvent,  # type: ignore[import-untyped]
+        EKRecurrenceDayOfWeek,  # type: ignore[import-untyped]
+        EKRecurrenceEnd,  # type: ignore[import-untyped]
+        EKRecurrenceRule,  # type: ignore[import-untyped]
+    )
+    HAS_EVENTKIT = True
+except ImportError:
+    HAS_EVENTKIT = False
+    # 创建虚拟类用于类型检查
+    class EKEvent:
+        pass
+    class EKRecurrenceDayOfWeek:
+        pass
+    class EKRecurrenceEnd:
+        pass
+    class EKRecurrenceRule:
+        pass
+
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 
@@ -60,6 +75,9 @@ class RecurrenceRule(BaseModel):
         return self
 
     def to_ek_recurrence(self) -> EKRecurrenceRule:
+        if not HAS_EVENTKIT:
+            raise RuntimeError("EventKit is only available on macOS")
+
         # Create the end rule if specified
         end = None
         if self.end_date:
@@ -117,6 +135,9 @@ class Event:
     @classmethod
     def from_ekevent(cls, ekevent: EKEvent) -> "Event":
         """Create an Event instance from an EKEvent."""
+        if not HAS_EVENTKIT:
+            raise RuntimeError("EventKit is only available on macOS")
+
         attendees = [str(attendee.name()) for attendee in ekevent.attendees()] if ekevent.attendees() else []
 
         # Convert EKAlarms to our Alarm objects

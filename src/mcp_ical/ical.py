@@ -2,16 +2,23 @@ import sys
 from datetime import datetime
 from threading import Semaphore
 from typing import Any
+import platform
 
-from EventKit import (
-    EKAlarm,  # type: ignore
-    EKCalendar,  # type: ignore
-    EKEntityTypeEvent,  # type: ignore
-    EKEvent,  # type: ignore
-    EKEventStore,  # type: ignore
-    EKSpanFutureEvents,  # type: ignore
-    EKSpanThisEvent,  # type: ignore
-)
+# 尝试导入 EventKit，仅在 macOS 上可用
+try:
+    from EventKit import (
+        EKAlarm,  # type: ignore
+        EKCalendar,  # type: ignore
+        EKEntityTypeEvent,  # type: ignore
+        EKEvent,  # type: ignore
+        EKEventStore,  # type: ignore
+        EKSpanFutureEvents,  # type: ignore
+        EKSpanThisEvent,  # type: ignore
+    )
+    HAS_EVENTKIT = True
+except ImportError:
+    HAS_EVENTKIT = False
+
 from loguru import logger
 
 from .models import (
@@ -30,6 +37,12 @@ logger.add(
 
 class CalendarManager:
     def __init__(self):
+        if not HAS_EVENTKIT:
+            logger.warning("EventKit not available (not on macOS). Running in demo mode.")
+            self.demo_mode = True
+            return
+
+        self.demo_mode = False
         self.event_store = EKEventStore.alloc().init()
 
         # Force a fresh permission check
@@ -60,6 +73,10 @@ class CalendarManager:
         Returns:
             list[Event]: A list of events within the date range
         """
+        if self.demo_mode:
+            logger.info("Demo mode: returning empty event list")
+            return []
+
         # only list events in a particular calendar if specified, otherwise search across all calendars
         calendar = self._find_calendar_by_name(calendar_name) if calendar_name else None
         if calendar_name and not calendar:
@@ -85,6 +102,23 @@ class CalendarManager:
         Returns:
             Event | None: The created event with identifier if successful, None if failed
         """
+        if self.demo_mode:
+            logger.info(f"Demo mode: would create event '{new_event.title}'")
+            # 创建一个模拟的 Event 对象
+            return Event(
+                title=new_event.title,
+                start_time=new_event.start_time,
+                end_time=new_event.end_time,
+                notes=new_event.notes,
+                location=new_event.location,
+                calendar_name=new_event.calendar_name or "Demo Calendar",
+                all_day=new_event.all_day,
+                identifier="demo-event-id",
+                alarms_minutes_offsets=new_event.alarms_minutes_offsets,
+                recurrence_rule=new_event.recurrence_rule,
+                url=new_event.url,
+            )
+
         ekevent = EKEvent.eventWithEventStore_(self.event_store)
 
         ekevent.setTitle_(new_event.title)
@@ -146,6 +180,22 @@ class CalendarManager:
         Returns:
             Event | None: The updated event if successful, None if failed
         """
+        if self.demo_mode:
+            logger.info(f"Demo mode: would update event '{event_id}'")
+            return Event(
+                title=request.title or "Updated Event",
+                start_time=request.start_time or datetime.now(),
+                end_time=request.end_time or datetime.now(),
+                notes=request.notes,
+                location=request.location,
+                calendar_name=request.calendar_name or "Demo Calendar",
+                all_day=request.all_day or False,
+                identifier=event_id,
+                alarms_minutes_offsets=request.alarms_minutes_offsets,
+                recurrence_rule=request.recurrence_rule,
+                url=request.url,
+            )
+
         existing_event = self.find_event_by_id(event_id)
         if not existing_event:
             raise NoSuchEventException(event_id)
@@ -219,6 +269,10 @@ class CalendarManager:
             NoSuchEventException: If the event with the given ID doesn't exist
             Exception: If there was an error deleting the event
         """
+        if self.demo_mode:
+            logger.info(f"Demo mode: would delete event '{event_id}'")
+            return True
+
         existing_event = self.find_event_by_id(event_id)
         if not existing_event:
             raise NoSuchEventException(event_id)
@@ -250,6 +304,9 @@ class CalendarManager:
         Returns:
             Event | None: The event if found, None otherwise
         """
+        if self.demo_mode:
+            return None
+
         ekevent = self.event_store.eventWithIdentifier_(identifier)
         if not ekevent:
             logger.info(f"No event found with ID: {identifier}")
@@ -263,6 +320,9 @@ class CalendarManager:
         Returns:
             list[str]: A list of calendar names
         """
+        if self.demo_mode:
+            return ["Demo Calendar"]
+
         calendars = self.event_store.calendars()
         return [calendar.title() for calendar in calendars]
 
@@ -272,6 +332,9 @@ class CalendarManager:
         Returns:
             list[Any]: A list of EK calendar objects
         """
+        if self.demo_mode:
+            return []
+
         return self.event_store.calendars()
 
     def _request_access(self) -> bool:
@@ -336,6 +399,10 @@ class CalendarManager:
         Raises:
             Exception: If there was an error creating the calendar or no matching source found
         """
+        if self.demo_mode:
+            logger.info(f"Demo mode: would create calendar '{calendar_name}'")
+            return None
+
         logger.info(f"Creating new calendar: {calendar_name}")
 
         # Create new calendar for events
@@ -376,6 +443,10 @@ class CalendarManager:
 
     def _delete_calendar(self, calendar_id: str) -> bool:
         """Delete a calendar by its name with extra verification."""
+        if self.demo_mode:
+            logger.info(f"Demo mode: would delete calendar '{calendar_id}'")
+            return True
+
         logger.info(f"Attempting to delete calendar with ID: {calendar_id}")
 
         calendar = self._find_calendar_by_id(calendar_id)
